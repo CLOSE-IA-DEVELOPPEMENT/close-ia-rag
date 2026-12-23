@@ -1,0 +1,33 @@
+# --- API ---
+fastapi==0.115.*
+uvicorn[standard]==0.32.*
+pydantic==2.*
+pydantic-settings==2.*
+python-multipart
+
+# --- RAG ---
+llama-index-core
+llama-index-vector-stores-qdrant
+llama-index-embeddings-google-genai   # ou openai
+llama-index-llms-google-genai
+llama-index-postprocessor-flag-embedding-reranker
+
+# --- Ingestion ---
+pymupdf
+ocrmypdf
+pytesseract
+pillow
+langdetect
+
+# --- Recherche hybride ---
+qdrant-client
+elasticsearch
+
+# --- Éval / observabilité ---
+ragas
+langfuse            # tracing LLM (optionnel mais recommandé)
+
+# --- Qualité ---
+pytest
+ruff
+mypy
