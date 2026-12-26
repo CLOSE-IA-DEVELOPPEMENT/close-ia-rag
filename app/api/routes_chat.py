@@ -1,15 +1,38 @@
+import json
+import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 
 from app.core.security import require_internal_api_key
 from app.models.schemas import ChatRequest, ChatResponse, Citation
-from app.pipeline.generate import generate_answer
+from app.pipeline.generate import generate_answer, generate_answer_stream
 from app.pipeline.rerank import rerank
 from app.pipeline.retrieval import search_chunks
 
 router = APIRouter(dependencies=[Depends(require_internal_api_key)])
+logger = logging.getLogger(__name__)
+
+
+def _event(name: str, payload: object) -> str:
+    return f"event: {name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _citations(passages: list[dict]) -> list[Citation]:
+    return [
+        Citation(
+            chunk_id=result["chunk_id"],
+            source_id=result["source_id"],
+            space_id=result["space_id"],
+            version=result["version"],
+            title=result["title"],
+            page=result["page"],
+            excerpt=result["text"][:500],
+        )
+        for result in passages
+    ]
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -25,16 +48,7 @@ async def chat(payload: ChatRequest):
     evidence_passages = passages if has_evidence else []
     answer, model = generate_answer(payload.question, evidence_passages, payload.history)
 
-    citations = [
-        Citation(
-            chunk_id=result["chunk_id"],
-            source_id=result["source_id"],
-            title=result["title"],
-            page=result["page"],
-            excerpt=result["text"][:500],
-        )
-        for result in passages
-    ]
+    citations = _citations(passages)
     insufficient = not evidence_passages
     return ChatResponse(
         answer=answer,
@@ -43,5 +57,50 @@ async def chat(payload: ChatRequest):
         model=model,
         retrieved_chunks=len(passages),
         conversation_id=payload.conversation_id or str(uuid4()),
-        generated_at=datetime.now(timezone.utc),
+        generated_at=datetime.now(timezone.utc),  # noqa: UP017 -- Python 3.10 compatibility
+    )
+
+
+@router.post("/chat/stream")
+async def chat_stream(payload: ChatRequest):
+    candidates = search_chunks(
+        query=payload.question,
+        space_ids=payload.space_ids,
+        source_ids=payload.source_ids,
+        limit=12,
+    )
+    passages = rerank(payload.question, candidates, 5)
+    has_evidence = bool(passages) and passages[0]["score"] >= 0.12
+    evidence_passages = passages if has_evidence else []
+    citations = _citations(evidence_passages)
+
+    async def events():
+        if not has_evidence:
+            yield _event("insufficient", {})
+            yield _event("done", {})
+            return
+        yield _event("references", [citation.model_dump() for citation in citations])
+        try:
+            async for delta in generate_answer_stream(
+                payload.question,
+                evidence_passages,
+                payload.history,
+            ):
+                yield _event("text", {"delta": delta})
+        except Exception:
+            logger.exception("Échec de génération de la réponse RAG.")
+            yield _event(
+                "error",
+                {"code": "RAG_GENERATION_FAILED", "message": "La génération de la réponse a échoué."},
+            )
+            return
+        yield _event("done", {})
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+        },
     )

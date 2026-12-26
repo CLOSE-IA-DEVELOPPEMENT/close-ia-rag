@@ -51,6 +51,8 @@ class ChatRequest(BaseModel):
 class Citation(BaseModel):
     chunk_id: int
     source_id: str
+    space_id: str
+    version: int
     title: str | None
     page: int | None
     excerpt: str
