@@ -1,7 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,7 +21,7 @@ class Settings(BaseSettings):
     embedding_provider: str = "local"
     embedding_model: str = "gemini-embedding-2"
     llm_provider: str = "extractive"
-    llm_model: str = "gemini-2.0-flash"
+    llm_model: str = "gemini-3.8-flash"
     google_api_key: str = ""
     openai_api_key: str = ""
 
