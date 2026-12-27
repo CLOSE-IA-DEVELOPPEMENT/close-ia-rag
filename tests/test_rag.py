@@ -110,6 +110,8 @@ def test_chat_stream_emits_citations_text_and_done(monkeypatch):
     assert '"source_id": "source-test"' in events
     assert 'event: text\ndata: {"delta": "Réponse"}' in events
     assert "event: done" in events
+    assert '"provider": "extractive"' in events
+    assert '"model": "extractive"' in events
 
 
 def test_chat_stream_returns_insufficient_event_without_sources(monkeypatch):

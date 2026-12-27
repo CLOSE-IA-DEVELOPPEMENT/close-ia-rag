@@ -6,6 +6,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
+from app.core.config import get_settings
 from app.core.security import require_internal_api_key
 from app.models.schemas import ChatRequest, ChatResponse, Citation
 from app.pipeline.generate import generate_answer, generate_answer_stream
@@ -73,11 +74,15 @@ async def chat_stream(payload: ChatRequest):
     has_evidence = bool(passages) and passages[0]["score"] >= 0.12
     evidence_passages = passages if has_evidence else []
     citations = _citations(evidence_passages)
+    settings = get_settings()
 
     async def events():
         if not has_evidence:
             yield _event("insufficient", {})
-            yield _event("done", {})
+            yield _event(
+                "done",
+                {"provider": "system", "model": "insufficient_evidence"},
+            )
             return
         yield _event("references", [citation.model_dump() for citation in citations])
         try:
@@ -94,7 +99,17 @@ async def chat_stream(payload: ChatRequest):
                 {"code": "RAG_GENERATION_FAILED", "message": "La génération de la réponse a échoué."},
             )
             return
-        yield _event("done", {})
+        yield _event(
+            "done",
+            {
+                "provider": settings.llm_provider,
+                "model": (
+                    settings.llm_model
+                    if settings.llm_provider.lower() != "extractive"
+                    else "extractive"
+                ),
+            },
+        )
 
     return StreamingResponse(
         events(),

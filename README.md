@@ -32,7 +32,7 @@ backend must use the same key and `RAG_URL` must point to the RAG service's priv
 - `DELETE /v1/rag/sources/{source_id}`
 - `POST /v1/rag/search`
 - `POST /v1/rag/chat`
-- `POST /v1/rag/chat/stream` (SSE: `references`, `text`, `insufficient`, `done` or `error`)
+- `POST /v1/rag/chat/stream` (SSE: `references`, `text`, `insufficient`, `done` or `error`; the final `done` event includes the provider and model used)
 
 Ingestion, search and chat require `X-RAG-API-Key` when configured. Requests must supply at
 least one authorized `space_id`; callers should derive that scope from the authenticated user,
