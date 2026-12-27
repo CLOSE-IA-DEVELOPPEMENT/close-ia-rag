@@ -7,16 +7,47 @@ import httpx
 from app.core.config import get_settings
 
 
-def _build_prompt(question: str, passages: list[dict]) -> str:
+def _language_rule(language_name: str | None) -> str:
+    if language_name:
+        return (
+            f"Réponds uniquement en {language_name}, même si la question ou les documents "
+            "sont dans une autre langue."
+        )
+    return "Réponds dans la langue de la question."
+
+
+def _history_block(history: list[dict[str, str]]) -> str:
+    # Utilisé quand le fournisseur n'a pas de messages séparés (Google) : les 6 derniers échanges.
+    lines = []
+    for turn in history[-6:]:
+        role = turn.get("role")
+        content = (turn.get("content") or "").strip()
+        if role in {"user", "assistant"} and content:
+            speaker = "Utilisateur" if role == "user" else "Assistant"
+            lines.append(f"{speaker} : {content[:600]}")
+    return "\n".join(lines)
+
+
+def _build_prompt(
+    question: str,
+    passages: list[dict],
+    language_name: str | None = None,
+    history: list[dict[str, str]] | None = None,
+) -> str:
+    # Les sources sont numérotées [1], [2]… : l'application transforme ces marqueurs en liens.
     context = "\n\n".join(
-        f"[Source {index + 1}: {item['title'] or 'Document'}, page {item['page'] or 'N/A'}]\n{item['text']}"
+        f"[{index + 1}] {item['title'] or 'Document'}, page {item['page'] or 'N/A'}\n{item['text']}"
         for index, item in enumerate(passages)
     )
+    previous = _history_block(history or [])
+    conversation = f"CONVERSATION PRÉCÉDENTE:\n{previous}\n\n" if previous else ""
     return (
         "Tu es un assistant documentaire. Réponds uniquement à partir du contexte fourni. "
         "Si le contexte est insuffisant, dis-le explicitement. "
-        "Réponds en français, de façon concise, puis cite les sources avec [Source N].\n\n"
-        f"QUESTION:\n{question}\n\nCONTEXTE:\n{context}"
+        f"{_language_rule(language_name)} Sois concis. "
+        "Cite tes sources par leur numéro entre crochets, par exemple [1] ou [2], "
+        "sans écrire le mot « Source ».\n\n"
+        f"{conversation}QUESTION:\n{question}\n\nCONTEXTE:\n{context}"
     )
 
 
@@ -24,9 +55,12 @@ async def generate_answer_stream(
     question: str,
     passages: list[dict],
     history: list[dict[str, str]],
+    language_name: str | None = None,
 ) -> AsyncIterator[str]:
     settings = get_settings()
-    prompt = _build_prompt(question, passages)
+    use_google = settings.llm_provider.lower() == "google"
+    # Google reçoit l'historique dans le prompt ; OpenAI le reçoit en messages séparés.
+    prompt = _build_prompt(question, passages, language_name, history if use_google else None)
 
     if settings.llm_provider.lower() == "google":
         if not settings.google_api_key:
@@ -113,6 +147,7 @@ def generate_answer(
     question: str,
     passages: list[dict],
     history: list[dict[str, str]],
+    language_name: str | None = None,
 ) -> tuple[str, str]:
     if not passages:
         return (
@@ -121,7 +156,8 @@ def generate_answer(
         )
 
     settings = get_settings()
-    prompt = _build_prompt(question, passages)
+    use_google = settings.llm_provider.lower() == "google"
+    prompt = _build_prompt(question, passages, language_name, history if use_google else None)
 
     if settings.llm_provider.lower() == "google" and settings.google_api_key:
         from google import genai

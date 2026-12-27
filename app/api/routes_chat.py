@@ -47,7 +47,12 @@ async def chat(payload: ChatRequest):
     passages = rerank(payload.question, candidates, 5)
     has_evidence = bool(passages) and passages[0]["score"] >= 0.12
     evidence_passages = passages if has_evidence else []
-    answer, model = generate_answer(payload.question, evidence_passages, payload.history)
+    answer, model = generate_answer(
+        payload.question,
+        evidence_passages,
+        payload.history,
+        payload.language_name,
+    )
 
     citations = _citations(passages)
     insufficient = not evidence_passages
@@ -90,6 +95,7 @@ async def chat_stream(payload: ChatRequest):
                 payload.question,
                 evidence_passages,
                 payload.history,
+                payload.language_name,
             ):
                 yield _event("text", {"delta": delta})
         except Exception:

@@ -46,6 +46,10 @@ class ChatRequest(BaseModel):
     source_ids: list[str] | None = None
     conversation_id: str | None = None
     history: list[dict[str, str]] = Field(default_factory=list)
+    # Langue imposée pour la réponse (envoyée par le backend quand l'utilisateur en choisit une),
+    # ex. language="en", language_name="English". Absente : on répond dans la langue de la question.
+    language: str | None = Field(default=None, max_length=8)
+    language_name: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z \-]{1,39}$")
 
 
 class Citation(BaseModel):
