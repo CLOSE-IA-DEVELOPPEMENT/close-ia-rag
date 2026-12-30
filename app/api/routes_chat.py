@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from app.core.config import get_settings
 from app.core.security import require_internal_api_key
 from app.models.schemas import ChatRequest, ChatResponse, Citation
-from app.pipeline.generate import generate_answer, generate_answer_stream
+from app.pipeline.generate import generate_answer, generate_answer_stream, stream_with_fallback
 from app.pipeline.rerank import rerank
 from app.pipeline.retrieval import search_chunks
 
@@ -90,14 +90,23 @@ async def chat_stream(payload: ChatRequest):
             )
             return
         yield _event("references", [citation.model_dump() for citation in citations])
+        provider = settings.llm_provider.lower()
+        used_model = settings.llm_model if provider != "extractive" else "extractive"
+        # Le choix de l'administrateur porte sur des modèles Google.
+        chosen = payload.model if provider == "google" else None
+        arguments = (
+            payload.question,
+            evidence_passages,
+            payload.history,
+            payload.language_name,
+        )
         try:
-            async for delta in generate_answer_stream(
-                payload.question,
-                evidence_passages,
-                payload.history,
-                payload.language_name,
-            ):
-                yield _event("text", {"delta": delta})
+            if chosen and chosen != settings.llm_model:
+                async for used_model, delta in stream_with_fallback(chosen, *arguments):
+                    yield _event("text", {"delta": delta})
+            else:
+                async for delta in generate_answer_stream(*arguments):
+                    yield _event("text", {"delta": delta})
         except Exception:
             logger.exception("Échec de génération de la réponse RAG.")
             yield _event(
@@ -109,11 +118,7 @@ async def chat_stream(payload: ChatRequest):
             "done",
             {
                 "provider": settings.llm_provider,
-                "model": (
-                    settings.llm_model
-                    if settings.llm_provider.lower() != "extractive"
-                    else "extractive"
-                ),
+                "model": used_model,
             },
         )
 

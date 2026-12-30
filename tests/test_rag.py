@@ -197,3 +197,61 @@ def test_chat_stream_passes_language_to_generation(monkeypatch):
 
     asyncio.run(collect())
     assert seen["language_name"] == "English"
+
+
+def _collect_with_model(monkeypatch, stream, seconds=5.0):
+    from app.core.config import Settings
+    from app.pipeline import generate
+
+    passage = {
+        "chunk_id": 1, "source_id": "s", "space_id": "sp", "version": 1,
+        "title": "Guide", "page": 1, "text": "Passage", "score": 0.9,
+    }
+    settings = Settings(
+        llm_provider="google", llm_model="modele-actuel", llm_fallback_seconds=seconds
+    )
+    monkeypatch.setattr(routes_chat, "search_chunks", lambda **_: [passage])
+    monkeypatch.setattr(routes_chat, "rerank", lambda *_: [passage])
+    monkeypatch.setattr(routes_chat, "get_settings", lambda: settings)
+    monkeypatch.setattr(generate, "get_settings", lambda: settings)
+    monkeypatch.setattr(generate, "generate_answer_stream", stream)
+
+    async def collect():
+        response = await routes_chat.chat_stream(
+            ChatRequest(question="Q", space_ids=["sp"], model="modele-choisi")
+        )
+        return "".join([chunk async for chunk in response.body_iterator])
+
+    return asyncio.run(collect())
+
+
+def test_chosen_model_answers(monkeypatch):
+    async def stream(question, passages, history, language_name=None, model=None):
+        yield f"réponse de {model}"
+
+    events = _collect_with_model(monkeypatch, stream)
+    assert "réponse de modele-choisi" in events
+    assert '"model": "modele-choisi"' in events
+
+
+def test_default_model_answers_when_chosen_model_fails(monkeypatch):
+    async def stream(question, passages, history, language_name=None, model=None):
+        if model:
+            raise RuntimeError("503")
+        yield "réponse par défaut"
+
+    events = _collect_with_model(monkeypatch, stream)
+    assert "réponse par défaut" in events
+    assert '"model": "modele-actuel"' in events
+    assert "event: error" not in events
+
+
+def test_default_model_answers_when_chosen_model_is_too_slow(monkeypatch):
+    async def stream(question, passages, history, language_name=None, model=None):
+        if model:
+            await asyncio.sleep(5)
+        yield "réponse par défaut" if not model else "trop tard"
+
+    events = _collect_with_model(monkeypatch, stream, seconds=0.05)
+    assert "réponse par défaut" in events
+    assert "trop tard" not in events

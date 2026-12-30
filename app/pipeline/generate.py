@@ -1,10 +1,13 @@
 import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator
 
 import httpx
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 def _language_rule(language_name: str | None) -> str:
@@ -56,6 +59,7 @@ async def generate_answer_stream(
     passages: list[dict],
     history: list[dict[str, str]],
     language_name: str | None = None,
+    model: str | None = None,
 ) -> AsyncIterator[str]:
     settings = get_settings()
     use_google = settings.llm_provider.lower() == "google"
@@ -69,10 +73,14 @@ async def generate_answer_stream(
         from google.genai import types
 
         client = genai.Client(api_key=settings.google_api_key)
+        config = types.GenerateContentConfig(temperature=0.1)
+        if model:
+            # Les modèles plus puissants réfléchissent longtemps avant le premier mot.
+            config.thinking_config = types.ThinkingConfig(thinking_level="low")
         stream = await client.aio.models.generate_content_stream(
-            model=settings.llm_model,
+            model=model or settings.llm_model,
             contents=prompt,
-            config=types.GenerateContentConfig(temperature=0.1),
+            config=config,
         )
         async for chunk in stream:
             if chunk.text:
@@ -141,6 +149,34 @@ async def generate_answer_stream(
     for start in range(0, len(answer), 48):
         yield answer[start : start + 48]
         await asyncio.sleep(0)
+
+
+async def stream_with_fallback(
+    model: str,
+    question: str,
+    passages: list[dict],
+    history: list[dict[str, str]],
+    language_name: str | None = None,
+) -> AsyncIterator[tuple[str, str]]:
+    """Produit (modèle réellement utilisé, texte).
+
+    Si le modèle choisi échoue, tarde ou ne dit rien avant le premier mot, le modèle par défaut
+    répond. Après le premier mot, on ne change plus : la réponse serait un mélange des deux.
+    """
+    settings = get_settings()
+    chosen = generate_answer_stream(question, passages, history, language_name, model)
+    first = None
+    try:
+        first = await asyncio.wait_for(anext(chosen, None), settings.llm_fallback_seconds)
+    except Exception as error:  # toute panne du modèle choisi déclenche le repli
+        logger.warning("Modèle %s indisponible (%s) : repli.", model, type(error).__name__)
+    if first is not None:
+        yield model, first
+        async for delta in chosen:
+            yield model, delta
+        return
+    async for delta in generate_answer_stream(question, passages, history, language_name):
+        yield settings.llm_model, delta
 
 
 def generate_answer(
