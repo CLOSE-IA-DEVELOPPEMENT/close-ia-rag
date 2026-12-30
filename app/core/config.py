@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     embedding_model: str = "gemini-embedding-2"
     llm_provider: str = "extractive"
     llm_model: str = "gemini-3.8-flash"
+    # Délai laissé au modèle choisi par l'administrateur avant de revenir à LLM_MODEL.
+    llm_fallback_seconds: float = Field(default=15, gt=0)
     google_api_key: str = ""
     openai_api_key: str = ""
 

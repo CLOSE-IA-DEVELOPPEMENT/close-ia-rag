@@ -50,6 +50,8 @@ class ChatRequest(BaseModel):
     # ex. language="en", language_name="English". Absente : on répond dans la langue de la question.
     language: str | None = Field(default=None, max_length=8)
     language_name: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z \-]{1,39}$")
+    # Modèle de réponse choisi par l'administrateur. Absent : LLM_MODEL. L'indexation n'en dépend pas.
+    model: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9.\-]{1,63}$")
 
 
 class Citation(BaseModel):
