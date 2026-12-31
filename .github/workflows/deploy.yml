@@ -34,7 +34,20 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
+      # Un déploiement resté en file d'attente ne doit pas remettre une ancienne version en ligne.
+      - name: Vérifier que ce code est le plus récent
+        id: version
+        run: |
+          set -euo pipefail
+          latest=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$latest" = "$GITHUB_SHA" ]; then
+            echo "a_jour=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "a_jour=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Déploiement ignoré : main a avancé depuis ce commit."
+          fi
       - name: Déployer sur le VPS
+        if: steps.version.outputs.a_jour == 'true'
         env:
           VPS_HOST: 31.207.36.108
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
