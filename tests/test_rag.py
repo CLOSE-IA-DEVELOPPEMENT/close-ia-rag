@@ -93,7 +93,8 @@ def test_chat_stream_emits_citations_text_and_done(monkeypatch):
         }
     ])
 
-    async def answer_stream(*_):
+    async def answer_stream(*_, usage):
+        usage.update(input_tokens=120, output_tokens=8)
         yield "Réponse"
         yield " partielle"
 
@@ -112,6 +113,7 @@ def test_chat_stream_emits_citations_text_and_done(monkeypatch):
     assert "event: done" in events
     assert '"provider": "extractive"' in events
     assert '"model": "extractive"' in events
+    assert '"input_tokens": 120, "output_tokens": 8' in events
 
 
 def test_chat_stream_returns_insufficient_event_without_sources(monkeypatch):
@@ -181,7 +183,7 @@ def test_chat_stream_passes_language_to_generation(monkeypatch):
     monkeypatch.setattr(routes_chat, "rerank", lambda *_: [passage])
     seen = {}
 
-    async def answer_stream(question, passages, history, language_name=None):
+    async def answer_stream(question, passages, history, language_name=None, usage=None):
         seen["language_name"] = language_name
         yield "ok"
 
@@ -226,7 +228,7 @@ def _collect_with_model(monkeypatch, stream, seconds=5.0):
 
 
 def test_chosen_model_answers(monkeypatch):
-    async def stream(question, passages, history, language_name=None, model=None):
+    async def stream(question, passages, history, language_name=None, model=None, usage=None):
         yield f"réponse de {model}"
 
     events = _collect_with_model(monkeypatch, stream)
@@ -235,7 +237,7 @@ def test_chosen_model_answers(monkeypatch):
 
 
 def test_default_model_answers_when_chosen_model_fails(monkeypatch):
-    async def stream(question, passages, history, language_name=None, model=None):
+    async def stream(question, passages, history, language_name=None, model=None, usage=None):
         if model:
             raise RuntimeError("503")
         yield "réponse par défaut"
@@ -247,7 +249,7 @@ def test_default_model_answers_when_chosen_model_fails(monkeypatch):
 
 
 def test_default_model_answers_when_chosen_model_is_too_slow(monkeypatch):
-    async def stream(question, passages, history, language_name=None, model=None):
+    async def stream(question, passages, history, language_name=None, model=None, usage=None):
         if model:
             await asyncio.sleep(5)
         yield "réponse par défaut" if not model else "trop tard"
@@ -255,3 +257,21 @@ def test_default_model_answers_when_chosen_model_is_too_slow(monkeypatch):
     events = _collect_with_model(monkeypatch, stream, seconds=0.05)
     assert "réponse par défaut" in events
     assert "trop tard" not in events
+
+
+def test_usage_keeps_the_last_cumulative_count():
+    from types import SimpleNamespace
+
+    from app.pipeline.generate import _record_usage
+
+    usage: dict[str, int] = {}
+    _record_usage(usage, None)
+    assert usage == {}
+    for written in (3, 11):
+        _record_usage(
+            usage,
+            SimpleNamespace(
+                prompt_token_count=200, candidates_token_count=written, thoughts_token_count=None
+            ),
+        )
+    assert usage == {"input_tokens": 200, "output_tokens": 11}

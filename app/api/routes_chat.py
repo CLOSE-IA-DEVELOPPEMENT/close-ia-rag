@@ -100,12 +100,15 @@ async def chat_stream(payload: ChatRequest):
             payload.history,
             payload.language_name,
         )
+        usage: dict[str, int] = {}
         try:
             if chosen and chosen != settings.llm_model:
-                async for used_model, delta in stream_with_fallback(chosen, *arguments):
+                async for used_model, delta in stream_with_fallback(
+                    chosen, *arguments, usage=usage
+                ):
                     yield _event("text", {"delta": delta})
             else:
-                async for delta in generate_answer_stream(*arguments):
+                async for delta in generate_answer_stream(*arguments, usage=usage):
                     yield _event("text", {"delta": delta})
         except Exception:
             logger.exception("Échec de génération de la réponse RAG.")
@@ -119,6 +122,7 @@ async def chat_stream(payload: ChatRequest):
             {
                 "provider": settings.llm_provider,
                 "model": used_model,
+                **usage,
             },
         )
 

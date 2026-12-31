@@ -54,12 +54,23 @@ def _build_prompt(
     )
 
 
+def _record_usage(usage: dict[str, int] | None, metadata: object | None) -> None:
+    # Google envoie des totaux cumulés : le dernier reçu est le bon.
+    if usage is None or metadata is None:
+        return
+    usage["input_tokens"] = getattr(metadata, "prompt_token_count", None) or 0
+    usage["output_tokens"] = (getattr(metadata, "candidates_token_count", None) or 0) + (
+        getattr(metadata, "thoughts_token_count", None) or 0
+    )
+
+
 async def generate_answer_stream(
     question: str,
     passages: list[dict],
     history: list[dict[str, str]],
     language_name: str | None = None,
     model: str | None = None,
+    usage: dict[str, int] | None = None,
 ) -> AsyncIterator[str]:
     settings = get_settings()
     use_google = settings.llm_provider.lower() == "google"
@@ -83,6 +94,7 @@ async def generate_answer_stream(
             config=config,
         )
         async for chunk in stream:
+            _record_usage(usage, getattr(chunk, "usage_metadata", None))
             if chunk.text:
                 yield chunk.text
         return
@@ -157,6 +169,7 @@ async def stream_with_fallback(
     passages: list[dict],
     history: list[dict[str, str]],
     language_name: str | None = None,
+    usage: dict[str, int] | None = None,
 ) -> AsyncIterator[tuple[str, str]]:
     """Produit (modèle réellement utilisé, texte).
 
@@ -164,7 +177,7 @@ async def stream_with_fallback(
     répond. Après le premier mot, on ne change plus : la réponse serait un mélange des deux.
     """
     settings = get_settings()
-    chosen = generate_answer_stream(question, passages, history, language_name, model)
+    chosen = generate_answer_stream(question, passages, history, language_name, model, usage)
     first = None
     try:
         first = await asyncio.wait_for(anext(chosen, None), settings.llm_fallback_seconds)
@@ -175,7 +188,11 @@ async def stream_with_fallback(
         async for delta in chosen:
             yield model, delta
         return
-    async for delta in generate_answer_stream(question, passages, history, language_name):
+    if usage is not None:
+        usage.clear()
+    async for delta in generate_answer_stream(
+        question, passages, history, language_name, usage=usage
+    ):
         yield settings.llm_model, delta
 
 
