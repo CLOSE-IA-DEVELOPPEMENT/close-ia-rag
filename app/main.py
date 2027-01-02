@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes_ar import router as ar_router
 from app.api.routes_chat import router as chat_router
 from app.api.routes_ingest import router as ingest_router
+from app.api.routes_locate import router as locate_router
 from app.api.routes_search import router as search_router
 from app.core.config import get_settings
 from app.pipeline.retrieval import initialize_database
@@ -138,3 +139,4 @@ app.include_router(ingest_router, prefix="/v1/rag", tags=["ingestion"])
 app.include_router(search_router, prefix="/v1/rag", tags=["search"])
 app.include_router(chat_router, prefix="/v1/rag", tags=["chat"])
 app.include_router(ar_router, prefix="/v1/rag", tags=["ar"])
+app.include_router(locate_router, prefix="/v1/rag", tags=["locate"])
